@@ -53,6 +53,8 @@ type Options struct {
 	// OldRelease is set for Ubuntu releases which are moved from the regular
 	// archive which happens after the release's end of life date.
 	OldRelease bool
+	// Custom url for an archive. Can't be used with 'Pro', probably.
+	Url string
 }
 
 func Open(options *Options) (Archive, error) {
@@ -247,7 +249,7 @@ var proArchiveInfo = map[string]struct {
 // archive. For such releases both archives are returned, so that the
 // caller can fall back to the regular one when the release is not found
 // in the old-releases one.
-func candidateArchiveURLs(pro, arch string, oldRelease bool) ([]string, *credentials, error) {
+func candidateArchiveURLs(pro, arch string, oldRelease bool, url string) ([]string, *credentials, error) {
 	if pro != "" {
 		archiveInfo, ok := proArchiveInfo[pro]
 		if !ok {
@@ -265,6 +267,14 @@ func candidateArchiveURLs(pro, arch string, oldRelease bool) ([]string, *credent
 	if arch != "amd64" && arch != "i386" {
 		current = ubuntuPortsURL
 	}
+    if url != "" {
+        if (strings.HasPrefix(url, "http://") ||
+            strings.HasPrefix(url, "https://")){
+            current = url
+        } else {
+			return nil, nil, fmt.Errorf("archive url should start with http:// or https://. Got %q", url)
+        }
+    }
 	if oldRelease {
 		return []string{ubuntuOldReleasesURL, current}, nil, nil
 	}
@@ -281,8 +291,9 @@ func openUbuntu(options *Options) (Archive, error) {
 	if len(options.Version) == 0 {
 		return nil, fmt.Errorf("archive options missing version")
 	}
+	var creds *credentials
 
-	candidates, creds, err := candidateArchiveURLs(options.Pro, options.Arch, options.OldRelease)
+	candidates, creds, err := candidateArchiveURLs(options.Pro, options.Arch, options.OldRelease, options.Url)
 	if err != nil {
 		return nil, err
 	}
@@ -350,6 +361,10 @@ func (index *ubuntuIndex) fetchRelease() error {
 	label := "Ubuntu"
 	if index.archive.options.Pro != "" {
 		label = proArchiveInfo[index.archive.options.Pro].Label
+	}
+	// Custom archive name must match it's label
+	if index.archive.options.Url != "" {
+		label = index.archive.options.Label
 	}
 	section := ctrl.Section(label)
 	if section == nil {
